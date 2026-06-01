@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ioms-backend
+    env: docker
+    repo: https://github.com/Ayushmaan-agrawal001/Inventory_Management
+    branch: main
+    dockerfilePath: backend/Dockerfile
+    plan: free
+    region: oregon
+    envVars:
+      - key: DATABASE_URL
+        value: postgresql://ioms_user:92MridFxSvRFXH4r40UwhhnXhG1kB1J3@dpg-d8eqp5beo5us73cpcjp0-a/inventory_db_2qd2
+      - key: CORS_ORIGINS
+        value: https://frontend-nu-vert-30.vercel.app
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port 8000
