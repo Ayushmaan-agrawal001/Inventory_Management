@@ -41,6 +41,10 @@ class Order(Base):
         cascade="all, delete-orphan",
     )
 
+    @property
+    def customer_name(self):
+        return self.customer.full_name if self.customer else ""
+
 
 class OrderItem(Base):
     __tablename__ = "order_items"
@@ -52,3 +56,15 @@ class OrderItem(Base):
 
     order = relationship("Order", back_populates="items")
     product = relationship("Product", back_populates="order_items")
+
+    @property
+    def product_name(self):
+        return self.product.name if self.product else ""
+
+    @property
+    def unit_price(self):
+        return self.product.price if self.product else 0.0
+
+    @property
+    def subtotal(self):
+        return self.unit_price * self.quantity
