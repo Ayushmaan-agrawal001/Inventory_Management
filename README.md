@@ -38,6 +38,7 @@ A full-stack web application for managing inventory, customers, and orders. Buil
 | Database   | PostgreSQL 16 (via psycopg2)       |
 | Proxy      | nginx (serves frontend + proxies /api to backend) |
 | Container  | Docker & Docker Compose            |
+| Deployment | Render (backend), Vercel (frontend) |
 
 ---
 
@@ -77,10 +78,12 @@ A full-stack web application for managing inventory, customers, and orders. Buil
 │   │       └── orderService.js
 │   ├── Dockerfile               # Multi-stage: build + nginx serve
 │   ├── nginx.conf               # Reverse proxy to backend
+│   ├── vercel.json              # SPA rewrite rules for Vercel
 │   ├── vite.config.js
 │   ├── tailwind.config.js
 │   └── package.json
 ├── docker-compose.yml            # Orchestrates db, backend, frontend
+├── render.yaml                   # Render Blueprint config
 ├── .env                          # Environment variables
 ├── .env.example                  # Environment variable template
 └── .gitignore
@@ -127,28 +130,76 @@ A full-stack web application for managing inventory, customers, and orders. Buil
 
 ---
 
+## Docker Images (Docker Hub)
+
+Pre-built images are available on Docker Hub:
+
+| Service   | Image                                |
+|-----------|--------------------------------------|
+| Backend   | `ayushmaan12/ioms-backend:latest`    |
+| Frontend  | `ayushmaan12/ioms-frontend:latest`   |
+
+Pull and run:
+
+```bash
+docker pull ayushmaan12/ioms-backend:latest
+docker pull ayushmaan12/ioms-frontend:latest
+```
+
+---
+
 ## Quick Start with Docker
 
 ### Prerequisites
+
 - Docker & Docker Compose installed
 
-### Run
+### Run with Build (from source)
 
 ```bash
+git clone https://github.com/Ayushmaan-agrawal001/Inventory_Management.git
+cd Inventory_Management
 docker compose up --build -d
 ```
 
-This starts three services:
-- **db** — PostgreSQL 16 on port 5432
-- **backend** — FastAPI on port 8000
-- **frontend** — nginx on port 80
+### Run with Pre-built Images
+
+```bash
+docker network create ioms-net
+
+docker run -d \
+  --name ioms-db \
+  --network ioms-net \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=postgres \
+  -e POSTGRES_DB=inventory_db \
+  -v pgdata:/var/lib/postgresql/data \
+  postgres:16-alpine
+
+docker run -d \
+  --name ioms-backend \
+  --network ioms-net \
+  -e DATABASE_URL=postgresql://postgres:postgres@ioms-db:5432/inventory_db \
+  -e CORS_ORIGINS=http://localhost:80,http://localhost:5173,http://localhost:3000 \
+  -p 8000:8000 \
+  ayushmaan12/ioms-backend:latest
+
+docker run -d \
+  --name ioms-frontend \
+  --network ioms-net \
+  -e VITE_API_URL=/api \
+  -p 80:80 \
+  ayushmaan12/ioms-frontend:latest
+```
 
 ### Access
 
-- **Frontend**: http://localhost
-- **Backend API**: http://localhost:8000
-- **API docs**: http://localhost:8000/docs (Swagger UI)
-- **Health check**: http://localhost:8000/health
+| Service    | URL                         |
+|------------|-----------------------------|
+| Frontend   | http://localhost             |
+| Backend    | http://localhost:8000        |
+| API docs   | http://localhost:8000/docs   |
+| Health     | http://localhost:8000/health |
 
 ### Stop
 
@@ -161,6 +212,93 @@ To also remove the database volume:
 ```bash
 docker compose down -v
 ```
+
+---
+
+## Deploying the Docker Image to a VPS
+
+Push the images (already on Docker Hub), then SSH into your server:
+
+```yml
+# docker-compose.yml
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: inventory_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d inventory_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    image: ayushmaan12/ioms-backend:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/inventory_db
+      CORS_ORIGINS: http://localhost:80,http://localhost:5173,http://localhost:3000
+    ports:
+      - "8000:8000"
+
+  frontend:
+    image: ayushmaan12/ioms-frontend:latest
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "80:80"
+
+volumes:
+  pgdata:
+```
+
+```bash
+docker compose up -d
+```
+
+---
+
+## Production Deployment
+
+### Backend — Render
+
+The backend is deployed on Render at:
+
+**https://inventory-management-wdtn.onrender.com**
+
+Steps:
+1. Push code to GitHub
+2. On Render dashboard, create a new **Web Service** connected to the repo
+3. Set **Root Directory** to `backend`
+4. Set **Runtime** to **Docker**
+5. Add environment variables:
+   - `DATABASE_URL` — PostgreSQL connection string
+   - `CORS_ORIGINS` — comma-separated frontend URLs
+6. Deploy
+
+### Frontend — Vercel
+
+The frontend is deployed on Vercel at:
+
+**https://inventory-management-snowy-alpha.vercel.app**
+
+Steps:
+1. Connect the GitHub repo to Vercel
+2. Vercel auto-detects Vite
+3. Set environment variable:
+   - `VITE_API_URL` — backend URL (e.g. `https://inventory-management-wdtn.onrender.com`)
+4. The `vercel.json` file provides SPA routing rewrites
 
 ---
 
@@ -187,6 +325,7 @@ All variables are defined in `.env`. See `.env.example` for a template.
 cd backend
 python -m venv venv
 venv\Scripts\activate    # Windows
+# source venv/bin/activate  # Linux/Mac
 pip install -r requirements.txt
 ```
 
